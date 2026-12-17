@@ -234,7 +234,7 @@ body.keyboard-open .toast{bottom:18px}
         <p class="small muted" id="automaticReportStatus" role="status" aria-live="polite">Entra en tu cuenta para consultar tus informes guardados.</p>
         <label class="field sectiongap"><span class="label">Informe guardado</span><select id="automaticReportDate" aria-label="Fecha del informe"><option value="">Sin informes todavía</option></select></label>
         <div id="automaticReportText" class="autoReportText38 sectiongap"></div>
-        <details id="automaticReportTargets" class="sectiongap hidden"><summary>Objetivos de este informe · referencia histórica</summary><div id="automaticReportTargetList" class="sectiongap"></div></details>
+        <details id="automaticReportTargets" class="sectiongap hidden"><summary>Objetivos del informe · vigentes si coinciden con la última ejecución</summary><div id="automaticReportTargetList" class="sectiongap"></div></details>
       </div>
       <div class="card span4" id="readinessCard">
         <div class="row" style="justify-content:space-between;align-items:center">
@@ -3525,7 +3525,7 @@ function refreshSetTargetHintsV22(){
     const t=e?v22CoachTargetAt(e,slot):null;slot++;
     if(!t){hint.className='setTargetHint small mutedTarget';hint.textContent='Sin objetivo adicional planificado.';return}
     hint.className=`setTargetHint small ${t.kind==='coach'?'coach':''}`;
-    if(t.kind==='coach')hint.innerHTML=`<span class="coachBadge">COACH</span> &nbsp;Objetivo S${slot}: ${v22CoachSetHtml(t.set)}`;
+    if(t.kind==='coach')hint.innerHTML=`<span class="coachBadge">${t.coach?.source==='automation'?'AUTO COACH':'COACH'}</span> &nbsp;Objetivo S${slot}: ${v22CoachSetHtml(t.set)}`;
     else hint.innerHTML=`Objetivo S${slot}: ${fmt(t.set.repMin)}–${fmt(t.set.repMax)} reps · <span class="v21Rir">RIR ${t.set.rirLabel}</span> · carga según histórico`;
   });
   refreshRecordedTargets();
@@ -3567,7 +3567,7 @@ function renderPerformanceComparison(){
     const lines=coach.sets.map((st,i)=>`<div class="v21TargetLine"><span class="n">${i+1}</span><div>${v22CoachSetHtml(st)}</div></div>`);
     const remaining=targets.slice(coach.sets.length).map((t,j)=>`<div class="v21TargetLine"><span class="n">${coach.sets.length+j+1}</span><div>${t[0]}–${t[1]} reps · ${v21RirHtml(t[2])} · carga según histórico</div></div>`);
     const source=coach.createdAt?`<div class="small muted">Objetivo actualizado ${dateLabel(coach.createdAt.slice(0,10))}${coach.referenceDate?` · referencia ${dateLabel(coach.referenceDate)}`:''}${coach.newBaseline?' · nuevo recorrido: calibrar carga':''}</div>`:'';
-    todayBox.innerHTML=`<div class="small" style="margin-bottom:5px"><span class="coachBadge">COACH</span> ${escapeHtml(v22CoachScope(coach))}</div>`+source+lines.concat(remaining).join('');refreshSetTargetHintsV22();return;
+    todayBox.innerHTML=`<div class="small" style="margin-bottom:5px"><span class="coachBadge">${coach.source==='automation'?'AUTO COACH':'COACH'}</span> ${escapeHtml(v22CoachScope(coach))}</div>`+source+lines.concat(remaining).join('');refreshSetTargetHintsV22();return;
   }
   if(!targets.length){todayBox.textContent='Sin esquema fijo: 2–3 series dentro del rango del ejercicio, guiadas por técnica y RIR.';refreshSetTargetHintsV22();return}
   const lines=targets.map((t,i)=>{const body=prev.exact?v21SeriesTarget(e,prevSets[i]||null,t):`${t[0]}–${t[1]} reps · ${v21RirHtml(t[2])} · calibra carga en esta máquina`;return `<div class="v21TargetLine"><span class="n">${i+1}</span><div>${body}</div></div>`});
@@ -3580,7 +3580,7 @@ function updateNextSetSuggestion(){
   const assessment=last&&prevTarget?v22GoalAssessment(last,prevTarget.set):'';
   if(!next){box.innerHTML=`<b>Series objetivo completadas.</b>&nbsp; No añadas volumen por inercia.${assessment?` <span class="small">${assessment}</span>`:''}`;return}
   if(next.kind==='coach'){
-    box.innerHTML=`<div><b>Serie ${idx+1} · <span class="coachBadge">COACH</span></b>&nbsp; ${v22CoachSetHtml(next.set)}${assessment?`<div class="small sectiongap">${assessment}</div>`:''}</div>`;return;
+    box.innerHTML=`<div><b>Serie ${idx+1} · <span class="coachBadge">${next.coach?.source==='automation'?'AUTO COACH':'COACH'}</span></b>&nbsp; ${v22CoachSetHtml(next.set)}${assessment?`<div class="small sectiongap">${assessment}</div>`:''}</div>`;return;
   }
   const target=next.set;
   if(!last){box.innerHTML=`<b>Serie ${idx+1}:</b>&nbsp; ${fmt(target.repMin)}–${fmt(target.repMax)} reps · <span class="v21Rir">RIR ${target.rirLabel}</span>. Ajusta la carga sin perseguir fallo.`;return}
@@ -3855,7 +3855,7 @@ coachTargetForV22=function(e){
   if(!e)return null;
   const scope={exerciseId:e.id,workoutSlotId:gcCurrentSlot(e.id),location:byId('location')?.value||db.settings.defaultLocation||'',machine:byId('machine')?.value||'',variant:byId('variant')?.value||'',loadUnit:byId('loadUnit')?.value||'unknown',baseLoad:byId('baseLoad')?.value||null};
   const latest=gcComparableHistory(scope)[0];
-  return [...(db.coachTargets||[])].filter(t=>{
+  const manual=[...(db.coachTargets||[])].filter(t=>{
     if(t.status!=='pending'||t.exerciseId!==e.id||gcTargetSlot39(t)!==scope.workoutSlotId||!gcSameTargetConfiguration41(t,scope))return false;
     const recorded=latest?.loggedAt||Date.parse(latest?.savedAt||'');
     // Older goals remain visible in the list; the next prescription uses the
@@ -3863,7 +3863,22 @@ coachTargetForV22=function(e){
     return !latest||String(t.createdAt||'').slice(0,10)>latest.date||
       (String(t.createdAt||'').slice(0,10)===latest.date&&(!recorded||Date.parse(t.createdAt)>=recorded));
   }).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))[0]||null;
+  // Manual prescriptions remain an explicit override; automatic reports never
+  // mutate the journal and expire as soon as the comparable execution changes.
+  return manual||gcAutoTarget45(scope,latest);
 };
+function gcAutoTarget45(scope,latest,rows=gcAutomaticCoach?.rows){
+  const api=window.GymCoachAutomation;
+  if(!api||!latest||!gcAutomaticCoach?.uid||gcAutomaticCoach.uid!==gcCloud?.session?.user?.id)return null;
+  const unit=x=>x.loadUnit||'unknown',base=x=>x.baseLoad==null||x.baseLoad===''?null:+x.baseLoad;
+  if(unit(scope)!==unit(latest)||base(scope)!==base(latest))return null;
+  const candidates=(rows||[]).map(row=>({...row,targets:(Array.isArray(row.targets)?row.targets:[]).filter(t=>{
+    if(t?.automationPolicy!=='gc-auto-v1'||!gcValidSlot(t.workoutSlotId,t.exerciseId)||!api.validSets(t.sets))return false;
+    const ranges=gcCoachTargetRanges44(t.workoutSlotId,t.exerciseId);
+    return (!ranges||t.sets.length<=ranges.length)&&!gcCoachTargetRangeIssue44(t.workoutSlotId,t.exerciseId,t.sets);
+  })}));
+  return api.targetFor(candidates,{...scope,loadUnit:unit(latest),baseLoad:latest.baseLoad??null},[latest]);
+}
 function gcMismatch(e){const ts=(db.coachTargets||[]).filter(t=>t.exerciseId===e.id);if(!ts.length)return 'Sin objetivo del entrenador importado para este ejercicio.';const loc=v22CoachNorm(byId('location')?.value||db.settings.defaultLocation||''),mach=v22CoachNorm(byId('machine')?.value||''),variant=v22CoachNorm(byId('variant')?.value||'');return [...new Set(ts.map(t=>{const why=[];if(!t.workoutSlotId)why.push('objetivo antiguo sin slot: asigna su día');else if(t.workoutSlotId!==gcCurrentSlot(e.id))why.push('otro slot/día de rutina');if(v22CoachNorm(t.location)!==loc)why.push('otra ubicación');if(v22CoachNorm(t.machine||'')!==mach)why.push('máquina diferente (incluido campo vacío)');if(v22CoachNorm(t.variant||'')!==variant)why.push('variante diferente (incluido campo vacío)');if(t.status!=='pending')why.push(t.status==='done'?'objetivo consumido':`objetivo ${t.status}`);return why.join(', ')}))].filter(Boolean).join(' · ')}
 const gcCompare=renderPerformanceComparison;
 renderPerformanceComparison=function(){gcCompare();const e=exerciseFromInput(),box=byId('coachContext37');if(box)box.textContent=e&&!coachTargetForV22(e)?(v21FindExact(e).exact?`Objetivo calculado desde la última ejecución comparable · ${dateLabel(v21FindExact(e).log.date)}.`:`Objetivo del entrenador: ${gcMismatch(e)}`):''};
@@ -4081,7 +4096,7 @@ db.profile.appVersion=Math.max(db.profile.appVersion||0,40);gcStore();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=40', {updateViaCache:'none'}).catch(()=>{});
 renderAll();renderFoodMatrix();renderPerformanceComparison();renderWeekV21();activateTab('train');bindAutosaveListeners();bindTrainingTimeListeners();restoreActiveDraft(false);updateReadinessCollapse();setupMobileViewportV21();syncRestV21();
 // Private coaching is fetched separately, never merged into the editable journal.
-let gcAutomaticCoach=null;
+var gcAutomaticCoach=null; // Hoisted: target lookup also runs during initial rendering.
 function gcAutoReportSources38(date){
   const row=(db.nutrition||[]).find(n=>n.date===date),nutrition=row?{...row}:null;
   if(nutrition?.fromLog)for(const key of ['kcal','protein','carbs','fat','fiber','sugar','addedSugar','fiberCoverage','sugarCoverage','addedSugarCoverage'])delete nutrition[key];
@@ -4093,14 +4108,17 @@ function gcRenderAutoReports38(){
   select.replaceChildren();
   if(!rows.length){const option=document.createElement('option');option.textContent='Sin informes todavía';option.value='';select.append(option);}
   else rows.forEach(row=>{const option=document.createElement('option');option.value=row.report_date;option.textContent=dateLabel(row.report_date);select.append(option);});
-  if(rows.some(r=>r.report_date===previous))select.value=previous;
+  const newest=rows[0]?.report_date||'',priorNewest=gcAutomaticCoach.displayedLatest||'';
+  if(previous&&previous!==priorNewest&&rows.some(r=>r.report_date===previous))select.value=previous;
+  else if(newest)select.value=newest;
+  gcAutomaticCoach.displayedLatest=newest;
   const row=rows.find(r=>r.report_date===select.value),uid=gcCloud?.session?.user?.id;
-  let status=!uid?'Entra en tu cuenta para consultar tus informes guardados.':'Informes guardados. Los objetivos se calculan en la app a partir de tu última ejecución comparable.';
+  let status=!uid?'Entra en tu cuenta para consultar tus informes guardados.':'Informes guardados. Los objetivos automáticos válidos aparecen en Registro; tus objetivos manuales tienen prioridad.';
   if(row){
     const current=(db.sessions||[]).find(s=>s.date===row.report_date)||null;
     const stale=api.stable(row.source_session)!==api.stable(current)||api.stable(row.source_nutrition)!==api.stable(gcAutoReportSources38(row.report_date));
     const at=new Date(row.generated_at).toLocaleString('es-ES',{timeZone:'Europe/Madrid'});
-    status=`Guardado ${at}. ${stale?'Hay registros posteriores: este informe es histórico.':'Informe histórico; los objetivos actuales aparecen en Registro.'}`;
+    status=`Guardado ${at}. ${stale?'Los datos del día han cambiado; revisa la fecha. ':'Informe del entrenador. '}Solo se aplican objetivos automáticos que coincidan con la última ejecución válida.`;
   }
   if(gcAutomaticCoach.state==='error')status+=' No se han podido actualizar los informes; puedes consultar la copia guardada.';
   if(gcAutomaticCoach.state==='offline')status+=' Sin conexión: mostrando la copia guardada.';
@@ -4109,10 +4127,11 @@ function gcRenderAutoReports38(){
   byId('automaticReportText').textContent=row?.report||'';
   const list=byId('automaticReportTargetList');list.replaceChildren();
   for(const target of row?.targets||[]){
-    const active=api.targetFor([row],target,gcComparableHistory({...target,loadUnit:target.reference_log?.loadUnit,baseLoad:target.reference_log?.baseLoad}));
+    const scope={...target,loadUnit:target.reference_log?.loadUnit||'unknown',baseLoad:target.reference_log?.baseLoad??null};
+    const active=gcAutoTarget45(scope,gcComparableHistory(scope)[0],[row]);
     const item=document.createElement('div');item.className='item';
     const title=document.createElement('b');title.textContent=target.exerciseName||target.exerciseId;
-    const context=document.createElement('div');context.className='small muted';context.textContent=[v22CoachScope(target),active?'Referencia del informe':'Referencia histórica'].filter(Boolean).join(' · ');
+    const context=document.createElement('div');context.className='small muted';context.textContent=[v22CoachScope(target),active?'Vigente si no hay objetivo manual':'Referencia histórica'].filter(Boolean).join(' · ');
     const sets=document.createElement('div');sets.className='small';sets.textContent=(target.sets||[]).map((x,i)=>`S${i+1}: ${fmt(x.weight)} × ${x.repMin===x.repMax?x.repMin:x.repMin+'–'+x.repMax} · RIR ${x.rirMin===x.rirMax?x.rirMin:x.rirMin+'–'+x.rirMax}`).join(' / ');
     item.append(title,context,sets);list.append(item);
   }
@@ -4128,6 +4147,7 @@ function gcStartAutomaticCoach38(){
   window.addEventListener('focus',()=>gcAutomaticCoach.refresh());window.addEventListener('online',()=>gcAutomaticCoach.refresh(true));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')gcAutomaticCoach.refresh();});
   gcAutomaticCoach.refresh();
+  setInterval(()=>{if(document.visibilityState==='visible')gcAutomaticCoach.refresh();},120000);
 }
 
 let gcCloudViewPending39=false;
