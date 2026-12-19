@@ -227,7 +227,9 @@ body.keyboard-open .toast{bottom:18px}
       <div class="card hero37">
         <div class="heroHeading37"><div><span class="eyebrow37">Tu sesión</span><h2 id="heroTitle37">Hoy</h2></div><button class="btn primary" id="startWorkout37">Empezar entreno</button></div>
         <div class="sessionMetrics37" id="sessionOverview37"></div>
-        <div class="sessionNext37" id="sessionNext37"></div>
+        <div class="sessionNext37" id="sessionNext37"></div><div style="margin-top:14px"><button type="button" class="btn primary" id="gcFinish46">Finalizar y analizar con IA</button>
+<p class="small muted" role="status" aria-live="polite" id="gcFinishStatus46">Guarda el último ejercicio antes de finalizar. Confirma el envío en Gmail.</p>
+<a class="btn ghost" style="display:none" id="gcSignal46">Abrir correo de nuevo</a></div>
       </div>
       <div class="card span12" id="automaticReportCard">
         <div class="row" style="justify-content:space-between"><h2>Informe del entrenador</h2><button class="btn ghost" id="refreshAutoReport">Actualizar informes</button></div>
@@ -4218,6 +4220,52 @@ const gcRepairedTargets44=gcRepairInvalidCoachTargets44();
 startCloudSync();
 if(gcRepairedTargets44)setTimeout(()=>toast(`Sincronización reparada: ${gcRepairedTargets44} objetivo${gcRepairedTargets44===1?'':'s'} fuera de rango archivado${gcRepairedTargets44===1?'':'s'}.`),250);
 gcStartAutomaticCoach38();
+function gcFinishSetup46(){
+ const btn=byId('gcFinish46'),msg=byId('gcFinishStatus46'),link=byId('gcSignal46');
+ let watch=null,deadline=0,checking=false;
+ const session=()=>db.sessions.find(s=>s.date===today());
+ const reset=()=>{clearInterval(watch);watch=null;link.style.display='none';link.removeAttribute('href');btn.disabled=false;btn.textContent='Finalizar y analizar con IA'};
+ const status=t=>{msg.textContent=t};
+ btn.onclick=async()=>{
+  if(btn.disabled)return;
+  reset();
+  const uid=gcCloud?.session?.user?.id,s=session();
+  if(!uid)return status('Inicia sesión para sincronizar tu entrenamiento.');
+  if(!navigator.onLine)return status('Sin conexión. Vuelve a intentarlo cuando tengas internet.');
+  if(!s?.exercises?.some(e=>e.sets?.some(a=>!a.warmup&&a.reps>0)))return status('Guarda al menos una serie de trabajo de hoy.');
+  if(collectActiveDraft()?.rows?.some(a=>a.confirmed||Number(a.reps)>0))return status('Hay series en edición. Guarda o descarta el ejercicio antes de finalizar.');
+  const snapshot=JSON.parse(JSON.stringify(s));
+  const valid=()=>uid===gcCloud?.session?.user?.id&&window.GymCloud.equal(snapshot,session());
+  btn.disabled=true;status('Comprobando la sesión en la nube…');
+  try{
+   await gcCloud.sync({recheck:true});
+   if(!valid()||gcCloud.busy||gcCloud.pending||gcCloud.conflict)throw Error();
+   const data=await gcCloud.request('/rest/v1/rpc/gc_finish_today',{body:{p_session:snapshot}});
+   if(!valid())throw Error();
+   const done=()=>{reset();status('Informe disponible. Consulta «Informe del entrenador» debajo.');};
+   if(data?.done){await gcAutomaticCoach.refresh(true);return done()}
+   if(!/^[a-f0-9-]{36}$/.test(data?.id)||!/^[-a-zA-Z0-9._+]+@gmail\.com$/i.test(data.destination))throw Error();
+   link.href='mailto:'+data.destination+'?subject=GC-IA-'+data.id+'&body=GC';
+   link.style.display='inline-flex';
+   status('En Gmail, envía el mensaje desde la misma cuenta que figura como destinataria. Al volver comprobaremos si llega el informe.');
+   btn.textContent='Volver a comprobar sesión';btn.disabled=false;
+   deadline=Date.now()+15*60*1000;
+   const check=async()=>{
+    if(!valid()){reset();status('La sesión ha cambiado. Finaliza de nuevo para analizar la versión actual.');return}
+    if(Date.now()>deadline){reset();status('Si ya enviaste el correo, pulsa «Actualizar informes». Se mantiene la revisión nocturna.');return}
+    if(checking||document.hidden)return;
+    checking=true;
+    try{await gcAutomaticCoach.refresh(true);
+     if(valid()&&gcAutomaticCoach.rows.some(r=>r.report_date===snapshot.date&&window.GymCloud.equal(r.source_session,snapshot)))done();
+    }finally{checking=false}
+   };
+   watch=setInterval(check,20000);
+   link.onclick=e=>{if(!valid()){e.preventDefault();reset();status('La sesión ha cambiado. Finaliza de nuevo.')}};
+   link.click();
+  }catch{reset();status('No se pudo confirmar la sesión. Revisa la sincronización y vuelve a intentarlo.')}
+ };
+}
+gcFinishSetup46();
 })();
 </script>
 </body>
