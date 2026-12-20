@@ -236,6 +236,7 @@ body.keyboard-open .toast{bottom:18px}
         <p class="small muted" id="automaticReportStatus" role="status" aria-live="polite">Entra en tu cuenta para consultar tus informes guardados.</p>
         <label class="field sectiongap"><span class="label">Informe guardado</span><select id="automaticReportDate" aria-label="Fecha del informe"><option value="">Sin informes todavía</option></select></label>
         <div id="automaticReportText" class="autoReportText38 sectiongap"></div>
+        <div id="gcReferences47" class="sectiongap hidden"><b>Referencias sin activar</b><div class="small muted">Solo para comparar. Estas marcas no se aplican en Registro.</div><div id="gcReferenceText47" class="autoReportText38"></div></div>
         <details id="automaticReportTargets" class="sectiongap hidden"><summary>Objetivos del informe · vigentes si coinciden con la última ejecución</summary><div id="automaticReportTargetList" class="sectiongap"></div></details>
       </div>
       <div class="card span4" id="readinessCard">
@@ -3874,7 +3875,7 @@ function gcAutoTarget45(scope,latest,rows=gcAutomaticCoach?.rows){
   if(!api||!latest||!gcAutomaticCoach?.uid||gcAutomaticCoach.uid!==gcCloud?.session?.user?.id)return null;
   const unit=x=>x.loadUnit||'unknown',base=x=>x.baseLoad==null||x.baseLoad===''?null:+x.baseLoad;
   if(unit(scope)!==unit(latest)||base(scope)!==base(latest))return null;
-  const candidates=(rows||[]).map(row=>({...row,targets:(Array.isArray(row.targets)?row.targets:[]).filter(t=>{
+  const candidates=(rows||[]).filter(row=>!gcReportParts47(row).paused).map(row=>({...row,targets:(Array.isArray(row.targets)?row.targets:[]).filter(t=>{
     if(t?.automationPolicy!=='gc-auto-v1'||!gcValidSlot(t.workoutSlotId,t.exerciseId)||!api.validSets(t.sets))return false;
     const ranges=gcCoachTargetRanges44(t.workoutSlotId,t.exerciseId);
     return (!ranges||t.sets.length<=ranges.length)&&!gcCoachTargetRangeIssue44(t.workoutSlotId,t.exerciseId,t.sets);
@@ -4100,9 +4101,15 @@ renderAll();renderFoodMatrix();renderPerformanceComparison();renderWeekV21();act
 // Private coaching is fetched separately, never merged into the editable journal.
 var gcAutomaticCoach=null; // Hoisted: target lookup also runs during initial rendering.
 function gcAutoReportSources38(date){
-  const row=(db.nutrition||[]).find(n=>n.date===date),nutrition=row?{...row}:null;
+  const row=Array.isArray(db.nutrition)?db.nutrition.find(n=>n?.date===date):db.nutrition?.[date],nutrition=row&&typeof row==='object'&&!Array.isArray(row)?{...row}:null;
   if(nutrition?.fromLog)for(const key of ['kcal','protein','carbs','fat','fiber','sugar','addedSugar','fiberCoverage','sugarCoverage','addedSugarCoverage'])delete nutrition[key];
-  return {dayFood:db.dayFood?.[date]||[],nutrition,nutritionTargets:db.nutritionTargets||{}};
+  const foods=Array.isArray(db.dayFood)?db.dayFood.filter(x=>x?.date===date):db.dayFood?.[date];return {dayFood:Array.isArray(foods)?foods:[],nutrition,nutritionTargets:db.nutritionTargets&&typeof db.nutritionTargets==='object'&&!Array.isArray(db.nutritionTargets)?db.nutritionTargets:{}};
+}
+function gcReportParts47(row){
+ const report=String(row?.report||'');
+ const parts=report.split(/(?:^|\n)REFERENCIAS SIN ACTIVAR\s*\n/);
+ const paused=parts.length>1;
+ return {text:parts[0].trim(),references:parts.slice(1).join('\n').trim(),paused,targets:!paused&&Array.isArray(row?.targets)?row.targets:[]};
 }
 function gcRenderAutoReports38(){
   if(!gcAutomaticCoach)return;
@@ -4125,10 +4132,14 @@ function gcRenderAutoReports38(){
   if(gcAutomaticCoach.state==='error')status+=' No se han podido actualizar los informes; puedes consultar la copia guardada.';
   if(gcAutomaticCoach.state==='offline')status+=' Sin conexión: mostrando la copia guardada.';
   if(gcAutomaticCoach.state==='auth')status+=' Vuelve a entrar en tu cuenta para actualizar.';
+  const parts=gcReportParts47(row);
+  if(row)status+=' '+(parts.paused?'Progresión automática en pausa.':!parts.targets.length?'Este informe no incluye nuevos objetivos.':'Objetivos propuestos: '+parts.targets.length+'. Los manuales vigentes tienen prioridad.');
   byId('automaticReportStatus').textContent=status;
-  byId('automaticReportText').textContent=row?.report||'';
+  byId('gcReferences47').classList.toggle('hidden',!parts.references);
+  byId('gcReferenceText47').textContent=parts.references;
+  byId('automaticReportText').textContent=parts.text;
   const list=byId('automaticReportTargetList');list.replaceChildren();
-  for(const target of row?.targets||[]){
+  for(const target of parts.targets){
     const scope={...target,loadUnit:target.reference_log?.loadUnit||'unknown',baseLoad:target.reference_log?.baseLoad??null};
     const active=gcAutoTarget45(scope,gcComparableHistory(scope)[0],[row]);
     const item=document.createElement('div');item.className='item';
@@ -4137,7 +4148,7 @@ function gcRenderAutoReports38(){
     const sets=document.createElement('div');sets.className='small';sets.textContent=(target.sets||[]).map((x,i)=>`S${i+1}: ${fmt(x.weight)} × ${x.repMin===x.repMax?x.repMin:x.repMin+'–'+x.repMax} · RIR ${x.rirMin===x.rirMax?x.rirMin:x.rirMin+'–'+x.rirMax}`).join(' / ');
     item.append(title,context,sets);list.append(item);
   }
-  byId('automaticReportTargets').classList.toggle('hidden',!row?.targets?.length);
+  byId('automaticReportTargets').classList.toggle('hidden',!parts.targets.length);
 }
 function gcStartAutomaticCoach38(){
   const api=window.GymCoachAutomation;if(!api)return;
@@ -4247,8 +4258,8 @@ function gcFinishSetup46(){
    if(!/^[a-f0-9-]{36}$/.test(data?.id)||!/^[-a-zA-Z0-9._+]+@gmail\.com$/i.test(data.destination))throw Error();
    link.href='mailto:'+data.destination+'?subject=GC-IA-'+data.id+'&body=GC';
    link.style.display='inline-flex';
-   status('En Gmail, envía el mensaje desde la misma cuenta que figura como destinataria. Al volver comprobaremos si llega el informe.');
-   btn.textContent='Volver a comprobar sesión';btn.disabled=false;
+   status('Solicitud preparada. Pulsa Enviar en Gmail desde la misma cuenta destinataria. El envío no confirma que la IA haya empezado. La revisión nocturna sigue activa.');
+   btn.textContent='Preparar de nuevo';btn.disabled=false;
    deadline=Date.now()+15*60*1000;
    const check=async()=>{
     if(!valid()){reset();status('La sesión ha cambiado. Finaliza de nuevo para analizar la versión actual.');return}
